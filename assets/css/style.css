@@ -215,6 +215,28 @@ h4 {
   -webkit-backdrop-filter: blur(8px);
 }
 
+/* Compact mobile-friendly bottom dock with smooth horizontal scroll fallback */
+.dock-capsule {
+  padding: 0.5rem 0.75rem;
+  scroll-behavior: smooth;
+  -webkit-overflow-scrolling: touch;
+}
+
+@media (min-width: 640px) {
+  .dock-capsule {
+    padding: 0.625rem 1.25rem;
+  }
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
 /* Form Controls with ample padding */
 input[type="text"],
 select,

@@ -1,15 +1,15 @@
 /**
- * Main Application Logic: Wedding Invitation Rizky & Adelia (Adat Minangkabau)
+ * Main Application Logic: Wedding Invitation Rizaldi & Vini (Adat Minangkabau)
  * Features:
  * - Dynamic Guest personalization (?to=... or ?guest=...)
  * - Ambient Golden Floral Petals Particle Canvas Engine
  * - On-Scroll Reveal Observer System (.reveal-on-scroll)
  * - Ceremonial unsealing animation & audio trigger
  * - Resilient dual-engine audio player (HTML5 Audio + Web Audio API synthesizer fallback)
- * - Live countdown timer to target date (24 Oktober 2026, 08:00 WIB)
+ * - Live countdown timer to target date
  * - One-click Google Calendar & .ics export
  * - 1-tap copy to clipboard with toast notification
- * - Interactive Lightbox for photo gallery with keyboard navigation
+ * - Interactive Lightbox for photo gallery (currently disabled in HTML)
  * - LocalStorage guestbook & instant WhatsApp RSVP sync
  * - Active scroll spy for bottom navigation dock
  */
@@ -322,10 +322,10 @@ document.addEventListener('DOMContentLoaded', () => {
   const btnDownloadIcs = document.getElementById('btn-download-ics');
 
   if (btnGoogleCalendar) {
-    const gCalTitle = encodeURIComponent('Baralek Gadang: Rizky & Adelia (Adat Minangkabau)');
-    const gCalDates = '20261024T010000Z/20261024T070000Z'; // 08:00 - 14:00 WIB in UTC
-    const gCalDetails = encodeURIComponent('Akad Nikah & Baralek Gadang Rizky Pratama, S.T. (Gelar: Sutan Palimo Basa) & Adelia Putri Maharani, S.Ds. di Sasana Kriya Grand Ballroom, Taman Mini Indonesia Indah, Jakarta.');
-    const gCalLocation = encodeURIComponent('Sasana Kriya TMII, Cipayung, Jakarta Timur');
+    const gCalTitle = encodeURIComponent('Baralek Gadang: Rizaldi & Vini (Adat Minangkabau)');
+    const gCalDates = '20261024T010000Z/20261024T070000Z'; // TODO: Sesuaikan tanggal & jam acara (UTC)
+    const gCalDetails = encodeURIComponent('Akad Nikah & Baralek Gadang Rizaldi (Suku Sikumbang) & Vini Atika Putri (Suku Pinyangek).');
+    const gCalLocation = encodeURIComponent('-0.7087227576571608,100.57546686070256');
     btnGoogleCalendar.href = `https://calendar.google.com/calendar/render?action=TEMPLATE&text=${gCalTitle}&dates=${gCalDates}&details=${gCalDetails}&location=${gCalLocation}`;
   }
 
@@ -334,17 +334,17 @@ document.addEventListener('DOMContentLoaded', () => {
       const icsContent = [
         'BEGIN:VCALENDAR',
         'VERSION:2.0',
-        'PRODID:-//Rizky & Adelia Minangkabau Wedding//ID',
+        'PRODID:-//Rizaldi & Vini Minangkabau Wedding//ID',
         'CALSCALE:GREGORIAN',
         'METHOD:PUBLISH',
         'BEGIN:VEVENT',
-        'UID:wedding-minang-rizky-adelia-20261024@invitation',
+        'UID:wedding-minang-rizaldi-vini@invitation',
         'DTSTAMP:20261024T000000Z',
         'DTSTART:20261024T010000Z',
         'DTEND:20261024T070000Z',
-        'SUMMARY:Baralek Gadang: Rizky & Adelia (Adat Minangkabau)',
-        'DESCRIPTION:Akad Nikah & Baralek Gadang Rizky Pratama (Sutan Palimo Basa) & Adelia Putri Maharani.',
-        'LOCATION:Sasana Kriya Grand Ballroom, Taman Mini Indonesia Indah, Jakarta Timur',
+        'SUMMARY:Baralek Gadang: Rizaldi & Vini (Adat Minangkabau)',
+        'DESCRIPTION:Akad Nikah & Baralek Gadang Rizaldi (Suku Sikumbang) & Vini Atika Putri (Suku Pinyangek).',
+        'LOCATION:-0.7087227576571608,100.57546686070256',
         'STATUS:CONFIRMED',
         'END:VEVENT',
         'END:VCALENDAR'
@@ -353,7 +353,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const blob = new Blob([icsContent], { type: 'text/calendar;charset=utf-8' });
       const link = document.createElement('a');
       link.href = window.URL.createObjectURL(blob);
-      link.setAttribute('download', 'Pernikahan-Adat-Minang-Rizky-Adelia.ics');
+      link.setAttribute('download', 'Pernikahan-Adat-Minang-Rizaldi-Vini.ics');
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
@@ -421,34 +421,28 @@ document.addEventListener('DOMContentLoaded', () => {
 
   const defaultWishes = [
     {
-      name: 'Datuk Rangkayo Basa (Mamak Suku Caniago)',
+      name: 'Keluarga Besar Suku Sikumbang',
       status: 'Hadir',
       time: 'Baru saja',
-      message: 'Salamaik manjalani hiduik baru kamanakan kami Rizky (Sutan Palimo Basa) jo Adelia. Kok ketek banamo, kok gadang bagala. Sakinah mawaddah warahmah, rukun sampai ka uban.'
+      message: 'Salamaik manjalani hiduik baru Rizaldi jo Vini Atika Putri. Sakinah mawaddah warahmah, rukun selalu sampai ka uban.'
     },
     {
-      name: 'Dimas Kurniawan & Sarah (Sahabat Kuliah)',
+      name: 'Keluarga Besar Suku Pinyangek',
       status: 'Hadir',
       time: '2 jam yang lalu',
-      message: 'Barakallahu lakuma wa baraka \'alaikuma wa jama\'a bainakuma fii khoir! Bahagia banget lihat adat Minangnya yang megah. Pasti hadir di Sasana Kriya bro!'
+      message: 'Barakallahu lakuma wa baraka \'alaikuma wa jama\'a bainakuma fii khoir! Semoga diberi kelancaran sampai hari bahagia dan menjadi keluarga yang diridhoi Allah SWT.'
     },
     {
-      name: 'Nabila Syahrani, S.Ds. (Keluarga Bako Suku Koto)',
+      name: 'Kerabat & Bako Tanjung Diateh',
       status: 'Hadir',
       time: '5 jam yang lalu',
-      message: 'Happy wedding uni Adel rancak bana jo mas Rizky! Lancar Malam Bainai sampai Baralek Gadang nanti. Cant wait to see uni pakai suntiang megah!'
-    },
-    {
-      name: 'Hendra Kusuma, S.E. (Rekan Kerja)',
-      status: 'Berhalangan',
-      time: '1 hari yang lalu',
-      message: 'Selamat menempuh hidup baru Rizky & Adelia. Mohon maaf kebetulan sedang bertugas ke luar kota jadi belum bisa hadir langsung, namun doa terbaik selalu menyertai kedua mempelai.'
+      message: 'Selamat menempuh hidup baru untuk Rizaldi & Vini. Doa terbaik dari segenap keluarga besar, semoga langgeng dan penuh keberkahan.'
     }
   ];
 
   function getStoredWishes() {
     try {
-      const stored = localStorage.getItem('wedding_wishes_minang_rizky_adelia');
+      const stored = localStorage.getItem('wedding_wishes_minang_rizaldi_vini');
       if (stored) {
         return JSON.parse(stored);
       }
@@ -460,7 +454,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   function saveWishes(wishes) {
     try {
-      localStorage.setItem('wedding_wishes_minang_rizky_adelia', JSON.stringify(wishes));
+      localStorage.setItem('wedding_wishes_minang_rizaldi_vini', JSON.stringify(wishes));
     } catch (e) {
       console.warn('LocalStorage write error:', e);
     }
@@ -553,14 +547,20 @@ document.addEventListener('DOMContentLoaded', () => {
       const message = document.getElementById('rsvp-message').value.trim() || 'Semoga barakah dan bahagia selalu!';
 
       const waText = encodeURIComponent(
-        `Halo Rizky (Sutan Palimo Basa) & Adelia, saya *${name}* ingin mengonfirmasi kehadiran di acara Baralek Gadang pernikahan Anda:\n\n` +
+        `Halo Rizaldi & Vini Atika Putri, saya *${name}* ingin mengonfirmasi kehadiran di acara Baralek Gadang pernikahan Anda:\n\n` +
         `• Status Kehadiran: *${status}*\n` +
         `• Jumlah Tamu: *${guests}*\n` +
         `• Doa & Ucapan: "${message}"\n\n` +
         `Terima kasih dan selamat berbahagia!`
       );
 
-      const waUrl = `https://wa.me/6281298765432?text=${waText}`;
+      // TODO: Ganti nomor WhatsApp di bawah dengan nomor tujuan RSVP Rizaldi / Vini
+      const waNumber = '';
+      if (!waNumber) {
+        showToast('Nomor WhatsApp konfirmasi belum diatur.');
+        return;
+      }
+      const waUrl = `https://wa.me/${waNumber}?text=${waText}`;
       window.open(waUrl, '_blank');
     });
   }
@@ -577,9 +577,9 @@ document.addEventListener('DOMContentLoaded', () => {
   const lightboxNext = document.getElementById('lightbox-next');
 
   const galleryData = [
-    { src: 'assets/images/hero-couple.jpg', caption: 'Keanggunan Busana Tradisional Adat Minangkabau' },
+    { src: 'assets/images/hero-couple.jpg', caption: 'Keagungan Busana Tradisional Adat Minangkabau' },
     { src: 'assets/images/bride.jpg', caption: 'Anak Daro dalam Balutan Suntiang Emas & Songket Megah' },
-    { src: 'assets/images/groom.jpg', caption: 'Marapulai (Rizky Pratama - Sutan Palimo Basa)' },
+    { src: 'assets/images/groom.jpg', caption: 'Marapulai (Rizaldi)' },
     { src: 'assets/images/gallery-2.jpg', caption: 'Simbol Cincin Pengikat Dua Keluarga Besar' },
     { src: 'assets/images/gallery-4.jpg', caption: 'Suasana Pelaminan Adat Minangkabau yang Teduh' },
     { src: 'assets/images/gallery-5.jpg', caption: 'Senyum Ceria Menatap Mahligai Rumah Tangga' }
