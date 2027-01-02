@@ -12,8 +12,9 @@
 const SESSION_COOKIE_NAME = 'elinvite_admin_session';
 const BYPASS_COOKIE_NAME = 'elinvite_maintenance_bypass';
 const SESSION_TTL_SECONDS = 60 * 60 * 24 * 7; // 7 days
-const MAX_WEBP_BYTES = 3 * 1024 * 1024; // 3 MB
-const MAX_AUDIO_BYTES = 10 * 1024 * 1024; // 10 MB
+const MAX_WEBP_BYTES = 2 * 1024 * 1024; // 2 MB (WebP is typically < 250 KB)
+const MAX_AUDIO_BYTES = 6 * 1024 * 1024; // 6 MB (plenty for 3-5 min MP3 on D1 Free Tier)
+const D1_CHUNK_BYTES = 256 * 1024; // 256 KB raw (~340 KB base64, safely under D1 row limit)
 
 let schemaReady = false;
 
@@ -83,6 +84,23 @@ async function ensureSchema(db) {
       )
     `),
     db.prepare(`CREATE INDEX IF NOT EXISTS idx_guests_code ON guests (code)`),
+    db.prepare(`
+      CREATE TABLE IF NOT EXISTS media_files (
+        key TEXT PRIMARY KEY,
+        content_type TEXT NOT NULL,
+        size INTEGER NOT NULL,
+        total_chunks INTEGER NOT NULL,
+        created_at TEXT NOT NULL
+      )
+    `),
+    db.prepare(`
+      CREATE TABLE IF NOT EXISTS media_chunks (
+        media_key TEXT NOT NULL,
+        chunk_index INTEGER NOT NULL,
+        data_b64 TEXT NOT NULL,
+        PRIMARY KEY (media_key, chunk_index)
+      )
+    `),
   ]);
 
   // Safe migration for existing databases created with 0001_init.sql
@@ -391,6 +409,98 @@ function detectAudioFormat(file) {
 }
 
 /* ============================================================================
+   D1 MEDIA STORAGE HELPERS (100% Free Tier — No R2 / Credit Card Needed)
+   ============================================================================ */
+
+function bytesToBase64(bytes) {
+  const chunkSize = 0x8000;
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunkSize));
+  }
+  return btoa(binary);
+}
+
+function base64ToBytes(b64) {
+  const binary = atob(b64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return bytes;
+}
+
+async function putMediaToD1(db, key, arrayBuffer, contentType) {
+  await ensureSchema(db);
+  const bytes = new Uint8Array(arrayBuffer);
+  const totalChunks = Math.max(1, Math.ceil(bytes.length / D1_CHUNK_BYTES));
+  const now = new Date().toISOString();
+
+  const statements = [
+    db.prepare('DELETE FROM media_chunks WHERE media_key = ?').bind(key),
+    db
+      .prepare(
+        `INSERT INTO media_files (key, content_type, size, total_chunks, created_at)
+         VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT(key) DO UPDATE SET
+           content_type = excluded.content_type,
+           size = excluded.size,
+           total_chunks = excluded.total_chunks,
+           created_at = excluded.created_at`
+      )
+      .bind(key, contentType, bytes.length, totalChunks, now),
+  ];
+
+  for (let i = 0; i < totalChunks; i++) {
+    const slice = bytes.subarray(i * D1_CHUNK_BYTES, (i + 1) * D1_CHUNK_BYTES);
+    statements.push(
+      db
+        .prepare('INSERT INTO media_chunks (media_key, chunk_index, data_b64) VALUES (?, ?, ?)')
+        .bind(key, i, bytesToBase64(slice))
+    );
+  }
+
+  await db.batch(statements);
+}
+
+async function getMediaFromD1(db, key) {
+  await ensureSchema(db);
+  const meta = await db
+    .prepare('SELECT key, content_type, size, total_chunks FROM media_files WHERE key = ?')
+    .bind(key)
+    .first();
+  if (!meta) return null;
+
+  const { results } = await db
+    .prepare('SELECT chunk_index, data_b64 FROM media_chunks WHERE media_key = ? ORDER BY chunk_index ASC')
+    .bind(key)
+    .all();
+
+  const chunks = (results || []).map((r) => base64ToBytes(r.data_b64));
+  const totalLen = chunks.reduce((sum, c) => sum + c.length, 0);
+  const combined = new Uint8Array(totalLen);
+  let offset = 0;
+  for (const c of chunks) {
+    combined.set(c, offset);
+    offset += c.length;
+  }
+
+  return {
+    bytes: combined,
+    contentType: meta.content_type,
+    size: combined.length,
+  };
+}
+
+async function deleteMediaFromD1(db, key) {
+  await ensureSchema(db);
+  await db.batch([
+    db.prepare('DELETE FROM media_chunks WHERE media_key = ?').bind(key),
+    db.prepare('DELETE FROM media_files WHERE key = ?').bind(key),
+  ]);
+}
+
+/* ============================================================================
    MAIN FETCH HANDLER
    ============================================================================ */
 
@@ -440,14 +550,11 @@ export default {
       }
 
       /* ----------------------------------------------------------------------
-         1. R2 MEDIA DELIVERY: GET /media/<key> (Supports HTTP Range for Audio)
+         1. MEDIA DELIVERY: GET /media/<key> (R2 if bound, else D1 Free Tier)
          ---------------------------------------------------------------------- */
       if (pathname.startsWith('/media/')) {
         if (method !== 'GET' && method !== 'HEAD') {
           return new Response('Method Not Allowed', { status: 405 });
-        }
-        if (!env.MEDIA) {
-          return jsonResponse({ error: 'R2 bucket MEDIA belum terhubung.' }, 503);
         }
 
         const key = decodeURIComponent(pathname.slice('/media/'.length));
@@ -456,33 +563,67 @@ export default {
         }
 
         const rangeHeader = request.headers.get('Range');
-        const object = rangeHeader
-          ? await env.MEDIA.get(key, { range: request.headers })
-          : await env.MEDIA.get(key);
 
-        if (!object) {
+        // Option A: R2 bucket if connected
+        if (env.MEDIA) {
+          const object = rangeHeader
+            ? await env.MEDIA.get(key, { range: request.headers })
+            : await env.MEDIA.get(key);
+          if (!object) return new Response('Media not found', { status: 404 });
+
+          const headers = new Headers();
+          object.writeHttpMetadata(headers);
+          headers.set('ETag', object.httpEtag);
+          headers.set('Accept-Ranges', 'bytes');
+          headers.set('Cache-Control', 'public, max-age=31536000, immutable');
+          if (!headers.has('Content-Type')) {
+            headers.set('Content-Type', key.endsWith('.mp3') ? 'audio/mpeg' : 'image/webp');
+          }
+
+          if (rangeHeader && object.range) {
+            const offset = object.range.offset ?? 0;
+            const length = object.range.length ?? object.size - offset;
+            headers.set('Content-Range', `bytes ${offset}-${offset + length - 1}/${object.size}`);
+            headers.set('Content-Length', String(length));
+            return new Response(method === 'HEAD' ? null : object.body, { status: 206, headers });
+          }
+
+          headers.set('Content-Length', String(object.size));
+          return new Response(method === 'HEAD' ? null : object.body, { headers });
+        }
+
+        // Option B: D1 Free Tier media storage
+        if (!env.DB) {
+          return jsonResponse({ error: 'Database D1 belum terhubung.' }, 503);
+        }
+
+        const media = await getMediaFromD1(env.DB, key);
+        if (!media) {
           return new Response('Media not found', { status: 404 });
         }
 
-        const headers = new Headers();
-        object.writeHttpMetadata(headers);
-        headers.set('ETag', object.httpEtag);
-        headers.set('Accept-Ranges', 'bytes');
-        headers.set('Cache-Control', 'public, max-age=31536000, immutable');
-        if (!headers.has('Content-Type')) {
-          headers.set('Content-Type', key.endsWith('.mp3') ? 'audio/mpeg' : 'image/webp');
+        const headers = new Headers({
+          'Content-Type': media.contentType || 'application/octet-stream',
+          'Accept-Ranges': 'bytes',
+          'Cache-Control': 'public, max-age=31536000, immutable',
+        });
+
+        if (rangeHeader) {
+          const match = rangeHeader.match(/bytes=(\d+)-(\d*)/);
+          if (match) {
+            const start = Number(match[1]);
+            const end = match[2] ? Math.min(Number(match[2]), media.size - 1) : media.size - 1;
+            if (start < media.size && start <= end) {
+              const slice = media.bytes.subarray(start, end + 1);
+              headers.set('Content-Range', `bytes ${start}-${end}/${media.size}`);
+              headers.set('Content-Length', String(slice.length));
+              return new Response(method === 'HEAD' ? null : slice, { status: 206, headers });
+            }
+          }
         }
 
-        if (rangeHeader && object.range) {
-          const offset = object.range.offset ?? 0;
-          const length = object.range.length ?? object.size - offset;
-          headers.set('Content-Range', `bytes ${offset}-${offset + length - 1}/${object.size}`);
-          headers.set('Content-Length', String(length));
-          return new Response(method === 'HEAD' ? null : object.body, { status: 206, headers });
-        }
-
-        headers.set('Content-Length', String(object.size));
-        return new Response(method === 'HEAD' ? null : object.body, { headers });
+        headers.set('Content-Length', String(media.size));
+        return new Response(method === 'HEAD' ? null : media.bytes, { headers });
       }
 
       /* ----------------------------------------------------------------------
@@ -655,12 +796,14 @@ export default {
       if (pathname === '/api/admin/me' && method === 'GET') {
         const secret = getAdminSecret(env);
         const authed = await isAuthenticated(request, env);
+        const mediaBackend = env.MEDIA ? 'r2' : env.DB ? 'd1' : 'none';
         return jsonResponse({
           authenticated: authed,
           configured: Boolean(secret),
           bindings: {
             db: Boolean(env.DB),
-            media: Boolean(env.MEDIA),
+            media: mediaBackend !== 'none',
+            mediaBackend,
             turnstileSecret: Boolean(env.TURNSTILE_SECRET_KEY),
           },
         });
@@ -922,10 +1065,10 @@ export default {
           return jsonResponse({ ok: true, id });
         }
 
-        /* ---- MEDIA UPLOADS (WEBP IMAGES + AUDIO) ---- */
+        /* ---- MEDIA UPLOADS (WEBP IMAGES + AUDIO -> R2 OR D1 FREE TIER) ---- */
         if (pathname === '/api/admin/upload' && method === 'POST') {
-          if (!env.MEDIA) {
-            return jsonResponse({ error: 'R2 bucket MEDIA belum terhubung di Cloudflare.' }, 503);
+          if (!env.MEDIA && !env.DB) {
+            return jsonResponse({ error: 'Penyimpanan D1/R2 belum terhubung di Cloudflare.' }, 503);
           }
 
           const formData = await request.formData();
@@ -939,7 +1082,7 @@ export default {
             return jsonResponse({ error: 'File gambar tidak ditemukan.' }, 400);
           }
           if (file.size > MAX_WEBP_BYTES) {
-            return jsonResponse({ error: 'Ukuran file WebP melebihi batas 3 MB.' }, 413);
+            return jsonResponse({ error: 'Ukuran file WebP melebihi batas 2 MB.' }, 413);
           }
 
           const arrayBuffer = await file.arrayBuffer();
@@ -948,20 +1091,24 @@ export default {
           }
 
           const key = `${folder}/${Date.now()}-${crypto.randomUUID().slice(0, 8)}.webp`;
-          await env.MEDIA.put(key, arrayBuffer, {
-            httpMetadata: {
-              contentType: 'image/webp',
-              cacheControl: 'public, max-age=31536000, immutable',
-            },
-          });
+          if (env.MEDIA) {
+            await env.MEDIA.put(key, arrayBuffer, {
+              httpMetadata: {
+                contentType: 'image/webp',
+                cacheControl: 'public, max-age=31536000, immutable',
+              },
+            });
+          } else {
+            await putMediaToD1(env.DB, key, arrayBuffer, 'image/webp');
+          }
 
-          logEvent('info', 'admin_media_uploaded', { key, size: file.size });
+          logEvent('info', 'admin_media_uploaded', { key, size: file.size, backend: env.MEDIA ? 'r2' : 'd1' });
           return jsonResponse({ ok: true, key, url: `/media/${key}`, size: file.size }, 201);
         }
 
         if (pathname === '/api/admin/upload-audio' && method === 'POST') {
-          if (!env.MEDIA) {
-            return jsonResponse({ error: 'R2 bucket MEDIA belum terhubung di Cloudflare.' }, 503);
+          if (!env.MEDIA && !env.DB) {
+            return jsonResponse({ error: 'Penyimpanan D1/R2 belum terhubung di Cloudflare.' }, 503);
           }
 
           const formData = await request.formData();
@@ -970,7 +1117,7 @@ export default {
             return jsonResponse({ error: 'File audio tidak ditemukan.' }, 400);
           }
           if (file.size > MAX_AUDIO_BYTES) {
-            return jsonResponse({ error: 'Ukuran audio melebihi batas 10 MB.' }, 413);
+            return jsonResponse({ error: 'Ukuran audio melebihi batas 6 MB.' }, 413);
           }
 
           const format = detectAudioFormat(file);
@@ -982,14 +1129,19 @@ export default {
           }
 
           const key = `audio/${Date.now()}-${crypto.randomUUID().slice(0, 8)}.${format.ext}`;
-          await env.MEDIA.put(key, await file.arrayBuffer(), {
-            httpMetadata: {
-              contentType: format.contentType,
-              cacheControl: 'public, max-age=31536000, immutable',
-            },
-          });
+          const arrayBuffer = await file.arrayBuffer();
+          if (env.MEDIA) {
+            await env.MEDIA.put(key, arrayBuffer, {
+              httpMetadata: {
+                contentType: format.contentType,
+                cacheControl: 'public, max-age=31536000, immutable',
+              },
+            });
+          } else {
+            await putMediaToD1(env.DB, key, arrayBuffer, format.contentType);
+          }
 
-          logEvent('info', 'admin_audio_uploaded', { key, size: file.size, contentType: format.contentType });
+          logEvent('info', 'admin_audio_uploaded', { key, size: file.size, contentType: format.contentType, backend: env.MEDIA ? 'r2' : 'd1' });
           return jsonResponse(
             { ok: true, key, url: `/media/${key}`, size: file.size, contentType: format.contentType },
             201
@@ -997,7 +1149,7 @@ export default {
         }
 
         if (pathname === '/api/admin/media' && method === 'DELETE') {
-          if (!env.MEDIA) return jsonResponse({ error: 'R2 bucket MEDIA belum terhubung.' }, 503);
+          if (!env.MEDIA && !env.DB) return jsonResponse({ error: 'Penyimpanan D1/R2 belum terhubung.' }, 503);
           let body;
           try {
             body = await request.json();
@@ -1008,7 +1160,11 @@ export default {
           if (key.startsWith('/media/')) key = key.slice('/media/'.length);
           if (!key || key.includes('..')) return jsonResponse({ error: 'Key media tidak valid.' }, 400);
 
-          await env.MEDIA.delete(key);
+          if (env.MEDIA) {
+            await env.MEDIA.delete(key);
+          } else {
+            await deleteMediaFromD1(env.DB, key);
+          }
           logEvent('info', 'admin_media_deleted', { key });
           return jsonResponse({ ok: true, key });
         }

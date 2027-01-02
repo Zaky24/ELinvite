@@ -160,7 +160,13 @@ document.addEventListener('DOMContentLoaded', async () => {
       const data = await res.json();
 
       setStatusDot('status-db', data.bindings?.db, data.bindings?.db ? 'D1 Aktif' : 'D1 Belum Terhubung');
-      setStatusDot('status-media', data.bindings?.media, data.bindings?.media ? 'R2 Aktif' : 'R2 Belum Terhubung');
+      const mediaLabel =
+        data.bindings?.mediaBackend === 'r2'
+          ? 'R2 Aktif'
+          : data.bindings?.mediaBackend === 'd1'
+          ? 'Media D1 Aktif'
+          : 'Media Belum Terhubung';
+      setStatusDot('status-media', data.bindings?.media, mediaLabel);
 
       const tsSecretEl = document.getElementById('status-turnstile-secret');
       if (tsSecretEl) {
