@@ -1,0 +1,23 @@
+# Exclude backend, git, docs, and AI tooling files from Cloudflare Static Assets
+.git
+.github
+.agent
+.agents
+.claude
+.devin
+.gemini
+.impeccable
+.omp
+.opencode
+.gitignore
+.assetsignore
+src
+migrations
+wrangler.jsonc
+package.json
+package-lock.json
+node_modules
+README.md
+DESIGN.md
+PRODUCT.md
+skills-lock.json

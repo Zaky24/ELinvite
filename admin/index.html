@@ -1,0 +1,535 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ELInvite Admin — Dashboard Pengelola Undangan</title>
+  <meta name="robots" content="noindex, nofollow">
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='16' fill='%239E7D53'/><text x='50%25' y='55%25' dominant-baseline='middle' text-anchor='middle' fill='%23FAF8F5' font-family='serif' font-size='14' font-weight='bold'>AD</text></svg>">
+
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            alabaster: '#FAF8F5',
+            'alabaster-surface': '#F5F1EB',
+            'alabaster-card': '#FFFFFF',
+            ink: '#1A1816',
+            'ink-body': '#2E2A27',
+            'ink-muted': '#665F58',
+            bronze: {
+              DEFAULT: '#9E7D53',
+              deep: '#7D5F38',
+              light: '#E4D5C2',
+              border: '#D8C5A8',
+            },
+            sage: {
+              DEFAULT: '#546351',
+              light: '#EEF2ED',
+            },
+            minang: {
+              red: '#8B261E',
+            }
+          },
+          fontFamily: {
+            serif: ['Marcellus', 'Georgia', 'serif'],
+            sans: ['Jost', 'system-ui', 'sans-serif'],
+          }
+        }
+      }
+    }
+  </script>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Marcellus&family=Jost:wght@400;500;600;700&display=swap">
+  <style>
+    body { font-family: 'Jost', system-ui, sans-serif; background: #FAF8F5; color: #2E2A27; }
+    .font-serif { font-family: 'Marcellus', Georgia, serif; }
+    .card { background: #FFFFFF; border: 1px solid #D8C5A8; border-radius: 1rem; box-shadow: 0 8px 24px -6px rgba(26,24,22,0.06); }
+    .field-input {
+      width: 100%; padding: 0.65rem 0.9rem; border-radius: 0.75rem;
+      border: 1px solid #D8C5A8; background: #FAF8F5; color: #1A1816;
+      font-size: 0.875rem; transition: border-color 0.2s, background 0.2s;
+    }
+    .field-input:focus { outline: none; background: #FFFFFF; border-color: #9E7D53; }
+    .field-label { display: block; font-size: 0.75rem; font-weight: 600; color: #665F58; text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 0.35rem; }
+    .tab-btn { padding: 0.6rem 1rem; border-radius: 9999px; font-size: 0.825rem; font-weight: 500; white-space: nowrap; transition: all 0.2s; }
+    .tab-btn.active { background: #9E7D53; color: #FAF8F5; box-shadow: 0 4px 12px -2px rgba(158,125,83,0.4); }
+    .tab-btn:not(.active) { background: #FFFFFF; color: #665F58; border: 1px solid #D8C5A8; }
+    .tab-btn:not(.active):hover { color: #1A1816; border-color: #9E7D53; }
+    .toggle-checkbox:checked + .toggle-track { background: #9E7D53; }
+    .toggle-checkbox:checked + .toggle-track .toggle-thumb { transform: translateX(1.25rem); }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+  </style>
+</head>
+<body class="min-h-screen antialiased">
+
+  <!-- =========================================================================
+       LOGIN VIEW
+       ========================================================================= -->
+  <section id="login-view" class="min-h-screen flex items-center justify-center p-4">
+    <div class="card w-full max-w-md p-8 sm:p-10 text-center">
+      <div class="w-16 h-16 mx-auto rounded-full bg-alabaster border border-bronze-border flex items-center justify-center mb-5">
+        <svg class="w-7 h-7 text-bronze stroke-current fill-none stroke-[1.6]" viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+      </div>
+      <h1 class="font-serif text-2xl sm:text-3xl text-ink mb-1">ELInvite Admin</h1>
+      <p class="text-xs sm:text-sm text-ink-muted mb-6">Masuk untuk mengelola konten, section, foto WebP, dan moderasi ucapan undangan.</p>
+
+      <div id="login-warning" class="hidden mb-4 p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs text-left"></div>
+
+      <form id="login-form" class="space-y-4 text-left">
+        <div>
+          <label for="admin-password" class="field-label">Password Admin</label>
+          <input type="password" id="admin-password" required autocomplete="current-password" placeholder="Masukkan password admin..." class="field-input">
+        </div>
+        <button type="submit" id="login-submit-btn" class="w-full py-3 px-6 rounded-full bg-bronze hover:bg-bronze-deep text-alabaster font-medium text-sm shadow-md transition-colors">
+          Masuk Dashboard
+        </button>
+      </form>
+
+      <p id="login-error" class="hidden mt-4 text-xs text-minang-red font-medium"></p>
+
+      <div class="mt-6 pt-4 border-t border-bronze-border/40">
+        <a href="/" class="text-xs text-bronze hover:underline">&larr; Kembali ke Halaman Undangan</a>
+      </div>
+    </div>
+  </section>
+
+  <!-- =========================================================================
+       DASHBOARD VIEW
+       ========================================================================= -->
+  <div id="dashboard-view" class="hidden pb-24">
+    <!-- Top Sticky Header -->
+    <header class="sticky top-0 z-30 bg-alabaster/95 backdrop-blur border-b border-bronze-border/70">
+      <div class="max-w-6xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+        <div class="flex items-center gap-3">
+          <div class="w-9 h-9 rounded-full bg-bronze text-alabaster flex items-center justify-center font-serif text-sm font-bold">EL</div>
+          <div>
+            <h1 class="font-serif text-lg text-ink leading-tight">ELInvite CMS</h1>
+            <div class="flex items-center gap-2 text-[11px] text-ink-muted">
+              <span id="status-db" class="inline-flex items-center gap-1"><span class="w-1.5 h-1.5 rounded-full bg-gray-400"></span>D1</span>
+              <span id="status-media" class="inline-flex items-center gap-1"><span class="w-1.5 h-1.5 rounded-full bg-gray-400"></span>R2 WebP</span>
+              <span id="save-indicator" class="text-bronze-deep font-medium"></span>
+            </div>
+          </div>
+        </div>
+
+        <div class="flex items-center gap-2">
+          <a href="/" target="_blank" rel="noopener noreferrer" class="px-3.5 py-2 rounded-full bg-alabaster-card border border-bronze-border hover:border-bronze text-xs font-medium text-ink transition-colors">
+            Lihat Undangan
+          </a>
+          <button type="button" id="btn-save-all" class="px-4 py-2 rounded-full bg-bronze hover:bg-bronze-deep text-alabaster text-xs font-medium shadow-sm transition-colors">
+            Simpan Perubahan
+          </button>
+          <button type="button" id="btn-logout" class="px-3 py-2 rounded-full border border-bronze-border hover:bg-minang-red hover:text-white hover:border-minang-red text-xs font-medium text-ink-muted transition-colors" title="Keluar">
+            Keluar
+          </button>
+        </div>
+      </div>
+
+      <!-- Navigation Tabs -->
+      <div class="max-w-6xl mx-auto px-4 pb-3 flex items-center gap-2 overflow-x-auto no-scrollbar">
+        <button type="button" class="tab-btn active" data-tab="sections">Section &amp; Tampilan</button>
+        <button type="button" class="tab-btn" data-tab="couple">Mempelai &amp; Keluarga</button>
+        <button type="button" class="tab-btn" data-tab="events">Acara, Maps &amp; Kado</button>
+        <button type="button" class="tab-btn" data-tab="media">Foto &amp; Galeri (WebP)</button>
+        <button type="button" class="tab-btn" data-tab="wishes">Moderasi Ucapan <span id="wishes-count-badge" class="ml-1 px-1.5 py-0.5 rounded-full bg-alabaster/25 text-[10px]">0</span></button>
+      </div>
+    </header>
+
+    <main class="max-w-6xl mx-auto px-4 pt-6 space-y-6">
+
+      <!-- =====================================================================
+           TAB 1: SECTIONS & TAMPILAN
+           ===================================================================== -->
+      <section data-panel="sections" class="space-y-6">
+        <div class="card p-6">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-5">
+            <div>
+              <h2 class="font-serif text-xl text-ink">Aktifkan / Nonaktifkan Section</h2>
+              <p class="text-xs text-ink-muted">Atur bagian mana saja yang tampil di halaman undangan. Menu navigasi bawah akan menyesuaikan otomatis.</p>
+            </div>
+            <button type="button" id="btn-reset-default" class="self-start sm:self-auto text-xs text-minang-red hover:underline">Reset ke Default</button>
+          </div>
+          <div id="section-toggles-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3"></div>
+        </div>
+
+        <div class="card p-6 space-y-4">
+          <h2 class="font-serif text-xl text-ink">Identitas Undangan, Cover &amp; Kutipan</h2>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label class="field-label" for="meta-title">Judul Tab Browser (&lt;title&gt;)</label>
+              <input id="meta-title" type="text" class="field-input">
+            </div>
+            <div>
+              <label class="field-label" for="meta-monogram">Monogram (Cover &amp; Footer)</label>
+              <input id="meta-monogram" type="text" class="field-input" placeholder="R & V">
+            </div>
+            <div>
+              <label class="field-label" for="meta-coupleShortName">Nama Singkat Pasangan</label>
+              <input id="meta-coupleShortName" type="text" class="field-input" placeholder="Rizaldi & Vini">
+            </div>
+            <div>
+              <label class="field-label" for="meta-coverSubtitle">Subjudul Cover</label>
+              <input id="meta-coverSubtitle" type="text" class="field-input">
+            </div>
+            <div>
+              <label class="field-label" for="meta-coverDateLine">Baris Tanggal / Suku di Cover</label>
+              <input id="meta-coverDateLine" type="text" class="field-input">
+            </div>
+            <div>
+              <label class="field-label" for="meta-heroEyebrow">Label Atas Hero</label>
+              <input id="meta-heroEyebrow" type="text" class="field-input">
+            </div>
+            <div>
+              <label class="field-label" for="meta-heroSubtitle">Subjudul Hero</label>
+              <input id="meta-heroSubtitle" type="text" class="field-input">
+            </div>
+            <div>
+              <label class="field-label" for="meta-heroBadge">Badge Foto Utama</label>
+              <input id="meta-heroBadge" type="text" class="field-input">
+            </div>
+          </div>
+
+          <div>
+            <label class="field-label" for="meta-quoteText">Ayat / Kutipan Utama</label>
+            <textarea id="meta-quoteText" rows="3" class="field-input"></textarea>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label class="field-label" for="meta-quoteSource">Sumber Kutipan</label>
+              <input id="meta-quoteSource" type="text" class="field-input">
+            </div>
+            <div>
+              <label class="field-label" for="meta-footerSukuLine">Baris Suku di Footer</label>
+              <input id="meta-footerSukuLine" type="text" class="field-input">
+            </div>
+          </div>
+          <div>
+            <label class="field-label" for="meta-pepatah">Pepatah Minang</label>
+            <textarea id="meta-pepatah" rows="2" class="field-input"></textarea>
+          </div>
+          <div>
+            <label class="field-label" for="meta-footerMessage">Pesan Penutup</label>
+            <textarea id="meta-footerMessage" rows="2" class="field-input"></textarea>
+          </div>
+        </div>
+      </section>
+
+      <!-- =====================================================================
+           TAB 2: MEMPELAI & KELUARGA BESAR
+           ===================================================================== -->
+      <section data-panel="couple" class="hidden grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <!-- Marapulai -->
+        <div class="card p-6 space-y-4">
+          <h2 class="font-serif text-xl text-ink border-b border-bronze-border/50 pb-2">Mempelai Pria (Marapulai)</h2>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label class="field-label" for="groom-role">Label Peran</label>
+              <input id="groom-role" type="text" class="field-input">
+            </div>
+            <div>
+              <label class="field-label" for="groom-name">Nama Lengkap</label>
+              <input id="groom-name" type="text" class="field-input">
+            </div>
+            <div>
+              <label class="field-label" for="groom-gelar">Gelar Adat (opsional)</label>
+              <input id="groom-gelar" type="text" class="field-input" placeholder="Kosongkan jika tidak ada">
+            </div>
+            <div>
+              <label class="field-label" for="groom-suku">Suku</label>
+              <input id="groom-suku" type="text" class="field-input">
+            </div>
+            <div>
+              <label class="field-label" for="groom-childOrder">Keterangan Putra Ke-</label>
+              <input id="groom-childOrder" type="text" class="field-input">
+            </div>
+            <div>
+              <label class="field-label" for="groom-instagram">Instagram (tanpa @, opsional)</label>
+              <input id="groom-instagram" type="text" class="field-input">
+            </div>
+            <div>
+              <label class="field-label" for="groom-father">Nama Ayah</label>
+              <input id="groom-father" type="text" class="field-input">
+            </div>
+            <div>
+              <label class="field-label" for="groom-mother">Nama Ibu</label>
+              <input id="groom-mother" type="text" class="field-input">
+            </div>
+          </div>
+          <div>
+            <label class="field-label" for="groom-familyNote">Catatan Singkat Keluarga</label>
+            <input id="groom-familyNote" type="text" class="field-input">
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-bronze-border/40">
+            <div>
+              <label class="field-label" for="groom-ninikMamak">Ninik Mamak</label>
+              <input id="groom-ninikMamak" type="text" class="field-input">
+            </div>
+            <div>
+              <label class="field-label" for="groom-mamakRumah">Mamak Rumah (opsional)</label>
+              <input id="groom-mamakRumah" type="text" class="field-input">
+            </div>
+            <div>
+              <label class="field-label" for="groom-bako">Bako</label>
+              <input id="groom-bako" type="text" class="field-input">
+            </div>
+            <div>
+              <label class="field-label" for="groom-induakBako">Induak Bako</label>
+              <input id="groom-induakBako" type="text" class="field-input">
+            </div>
+          </div>
+        </div>
+
+        <!-- Anak Daro -->
+        <div class="card p-6 space-y-4">
+          <h2 class="font-serif text-xl text-ink border-b border-bronze-border/50 pb-2">Mempelai Wanita (Anak Daro)</h2>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label class="field-label" for="bride-role">Label Peran</label>
+              <input id="bride-role" type="text" class="field-input">
+            </div>
+            <div>
+              <label class="field-label" for="bride-name">Nama Lengkap</label>
+              <input id="bride-name" type="text" class="field-input">
+            </div>
+            <div>
+              <label class="field-label" for="bride-gelar">Subjudul / Gelar (opsional)</label>
+              <input id="bride-gelar" type="text" class="field-input" placeholder="Kosongkan jika tidak ada">
+            </div>
+            <div>
+              <label class="field-label" for="bride-suku">Suku</label>
+              <input id="bride-suku" type="text" class="field-input">
+            </div>
+            <div>
+              <label class="field-label" for="bride-childOrder">Keterangan Putri Ke-</label>
+              <input id="bride-childOrder" type="text" class="field-input">
+            </div>
+            <div>
+              <label class="field-label" for="bride-instagram">Instagram (tanpa @, opsional)</label>
+              <input id="bride-instagram" type="text" class="field-input">
+            </div>
+            <div>
+              <label class="field-label" for="bride-father">Nama Ayah</label>
+              <input id="bride-father" type="text" class="field-input">
+            </div>
+            <div>
+              <label class="field-label" for="bride-mother">Nama Ibu</label>
+              <input id="bride-mother" type="text" class="field-input">
+            </div>
+          </div>
+          <div>
+            <label class="field-label" for="bride-familyNote">Catatan Singkat Keluarga</label>
+            <input id="bride-familyNote" type="text" class="field-input">
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-bronze-border/40">
+            <div>
+              <label class="field-label" for="bride-ninikMamak">Ninik Mamak</label>
+              <input id="bride-ninikMamak" type="text" class="field-input">
+            </div>
+            <div>
+              <label class="field-label" for="bride-mamakRumah">Mamak Rumah (opsional)</label>
+              <input id="bride-mamakRumah" type="text" class="field-input">
+            </div>
+            <div>
+              <label class="field-label" for="bride-bako">Bako</label>
+              <input id="bride-bako" type="text" class="field-input">
+            </div>
+            <div>
+              <label class="field-label" for="bride-induakBako">Induak Bako</label>
+              <input id="bride-induakBako" type="text" class="field-input">
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- =====================================================================
+           TAB 3: ACARA, MAPS & KADO
+           ===================================================================== -->
+      <section data-panel="events" class="hidden space-y-6">
+        <!-- Countdown & RSVP WA -->
+        <div class="card p-6 space-y-4">
+          <h2 class="font-serif text-xl text-ink">Countdown, Kalender &amp; WhatsApp RSVP</h2>
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div>
+              <label class="field-label" for="countdown-label">Teks Tanggal di Countdown</label>
+              <input id="countdown-label" type="text" class="field-input" placeholder="Sabtu, 24 Oktober 2026 • 08.00 WIB">
+            </div>
+            <div>
+              <label class="field-label" for="countdown-targetISO">Target Waktu Countdown (WIB)</label>
+              <input id="countdown-targetISO" type="datetime-local" class="field-input">
+            </div>
+            <div>
+              <label class="field-label" for="rsvp-whatsappNumber">No. WhatsApp RSVP (format 628...)</label>
+              <input id="rsvp-whatsappNumber" type="text" class="field-input" placeholder="6281234567890">
+            </div>
+          </div>
+        </div>
+
+        <!-- 3 Prosesi Acara -->
+        <div class="card p-6 space-y-4">
+          <h2 class="font-serif text-xl text-ink">Rangkaian Prosesi Adat &amp; Acara</h2>
+          <div id="events-editor-list" class="grid grid-cols-1 lg:grid-cols-3 gap-4"></div>
+        </div>
+
+        <!-- Google Maps -->
+        <div class="card p-6 space-y-4">
+          <h2 class="font-serif text-xl text-ink">Lokasi &amp; Google Maps</h2>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label class="field-label" for="maps-title">Judul Lokasi</label>
+              <input id="maps-title" type="text" class="field-input">
+            </div>
+            <div>
+              <label class="field-label" for="maps-directionsUrl">Link Tombol Petunjuk Arah</label>
+              <input id="maps-directionsUrl" type="url" class="field-input">
+            </div>
+          </div>
+          <div>
+            <label class="field-label" for="maps-address">Alamat Lengkap</label>
+            <input id="maps-address" type="text" class="field-input">
+          </div>
+          <div>
+            <label class="field-label" for="maps-embedUrl">URL Embed Google Maps (bisa paste langsung kode &lt;iframe&gt;)</label>
+            <textarea id="maps-embedUrl" rows="2" class="field-input font-mono text-xs"></textarea>
+          </div>
+        </div>
+
+        <!-- Kado & Rekening -->
+        <div class="card p-6 space-y-4">
+          <h2 class="font-serif text-xl text-ink">Tanda Kasih, Rekening &amp; Kado Fisik</h2>
+          <div id="gifts-editor-list" class="grid grid-cols-1 md:grid-cols-2 gap-4"></div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-3 border-t border-bronze-border/40">
+            <div>
+              <label class="field-label" for="gifts-address">Alamat Pengiriman Kado Fisik</label>
+              <textarea id="gifts-address" rows="2" class="field-input" placeholder="Kosongkan jika belum tersedia"></textarea>
+            </div>
+            <div>
+              <label class="field-label" for="gifts-recipient">Keterangan Penerima</label>
+              <input id="gifts-recipient" type="text" class="field-input" placeholder="Penerima: Rizaldi & Vini Atika Putri / No. HP">
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- =====================================================================
+           TAB 4: FOTO & GALERI (AUTO-WEBP CONVERTER)
+           ===================================================================== -->
+      <section data-panel="media" class="hidden space-y-6">
+        <div class="card p-6">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-5">
+            <div>
+              <h2 class="font-serif text-xl text-ink">Foto Utama &amp; Mempelai (Auto-Convert ke WebP)</h2>
+              <p class="text-xs text-ink-muted">Setiap gambar yang dipilih otomatis diperkecil (maks. 1400px) dan dikonversi ke <strong>.webp</strong> di browser sebelum diunggah ke Cloudflare R2.</p>
+            </div>
+            <span id="webp-conversion-status" class="text-xs font-medium text-sage"></span>
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-5">
+            <!-- Hero Photo -->
+            <div class="border border-bronze-border/70 rounded-xl p-4 bg-alabaster/60 flex flex-col justify-between gap-3">
+              <div>
+                <p class="field-label">Foto Utama (Hero Atas)</p>
+                <div class="aspect-[3/4] rounded-lg overflow-hidden border border-bronze-border bg-alabaster-surface mb-3">
+                  <img id="preview-heroImage" src="" alt="Preview Hero" class="w-full h-full object-cover">
+                </div>
+                <input id="input-heroImage" type="text" class="field-input text-xs mb-2" placeholder="URL foto hero">
+              </div>
+              <label class="cursor-pointer block text-center py-2 px-3 rounded-full bg-bronze hover:bg-bronze-deep text-alabaster text-xs font-medium transition-colors">
+                Upload &amp; Convert WebP
+                <input type="file" accept="image/*" class="hidden single-photo-upload" data-target="heroImage" data-folder="hero">
+              </label>
+            </div>
+
+            <!-- Groom Photo -->
+            <div class="border border-bronze-border/70 rounded-xl p-4 bg-alabaster/60 flex flex-col justify-between gap-3">
+              <div>
+                <p class="field-label">Foto Marapulai</p>
+                <div class="aspect-[3/4] rounded-lg overflow-hidden border border-bronze-border bg-alabaster-surface mb-3">
+                  <img id="preview-groomPhoto" src="" alt="Preview Marapulai" class="w-full h-full object-cover object-top">
+                </div>
+                <input id="input-groomPhoto" type="text" class="field-input text-xs mb-2" placeholder="URL foto marapulai">
+              </div>
+              <label class="cursor-pointer block text-center py-2 px-3 rounded-full bg-bronze hover:bg-bronze-deep text-alabaster text-xs font-medium transition-colors">
+                Upload &amp; Convert WebP
+                <input type="file" accept="image/*" class="hidden single-photo-upload" data-target="groomPhoto" data-folder="couple">
+              </label>
+            </div>
+
+            <!-- Bride Photo -->
+            <div class="border border-bronze-border/70 rounded-xl p-4 bg-alabaster/60 flex flex-col justify-between gap-3">
+              <div>
+                <p class="field-label">Foto Anak Daro</p>
+                <div class="aspect-[3/4] rounded-lg overflow-hidden border border-bronze-border bg-alabaster-surface mb-3">
+                  <img id="preview-bridePhoto" src="" alt="Preview Anak Daro" class="w-full h-full object-cover object-top">
+                </div>
+                <input id="input-bridePhoto" type="text" class="field-input text-xs mb-2" placeholder="URL foto anak daro">
+              </div>
+              <label class="cursor-pointer block text-center py-2 px-3 rounded-full bg-bronze hover:bg-bronze-deep text-alabaster text-xs font-medium transition-colors">
+                Upload &amp; Convert WebP
+                <input type="file" accept="image/*" class="hidden single-photo-upload" data-target="bridePhoto" data-folder="couple">
+              </label>
+            </div>
+          </div>
+        </div>
+
+        <!-- Gallery Manager -->
+        <div class="card p-6">
+          <div class="flex flex-wrap items-center justify-between gap-3 mb-5">
+            <div>
+              <h2 class="font-serif text-xl text-ink">Galeri Momen Bahagia</h2>
+              <p class="text-xs text-ink-muted">Tambah banyak foto sekaligus (otomatis dikonversi ke WebP), ubah caption, atau hapus foto.</p>
+            </div>
+            <label class="cursor-pointer inline-flex items-center gap-2 py-2.5 px-4 rounded-full bg-bronze hover:bg-bronze-deep text-alabaster text-xs font-medium shadow-sm transition-colors">
+              <span>+ Tambah Foto Galeri (WebP)</span>
+              <input id="gallery-upload-input" type="file" accept="image/*" multiple class="hidden">
+            </label>
+          </div>
+          <div id="gallery-manager-grid" class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4"></div>
+        </div>
+      </section>
+
+      <!-- =====================================================================
+           TAB 5: MODERASI UCAPAN & RSVP
+           ===================================================================== -->
+      <section data-panel="wishes" class="hidden space-y-6">
+        <div class="grid grid-cols-3 gap-4">
+          <div class="card p-4 text-center">
+            <p class="text-xs text-ink-muted uppercase tracking-wider">Total Ucapan</p>
+            <p id="stat-total" class="font-serif text-3xl text-ink mt-1">0</p>
+          </div>
+          <div class="card p-4 text-center">
+            <p class="text-xs text-ink-muted uppercase tracking-wider">Hadir</p>
+            <p id="stat-hadir" class="font-serif text-3xl text-sage mt-1">0</p>
+          </div>
+          <div class="card p-4 text-center">
+            <p class="text-xs text-ink-muted uppercase tracking-wider">Berhalangan</p>
+            <p id="stat-berhalangan" class="font-serif text-3xl text-ink-muted mt-1">0</p>
+          </div>
+        </div>
+
+        <div class="card p-6">
+          <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+            <h2 class="font-serif text-xl text-ink">Moderasi Ucapan &amp; RSVP Tamu</h2>
+            <div class="flex items-center gap-2 w-full sm:w-auto">
+              <input id="wishes-search" type="search" placeholder="Cari nama atau isi ucapan..." class="field-input sm:w-64">
+              <button type="button" id="btn-refresh-wishes" class="px-3.5 py-2 rounded-xl border border-bronze-border bg-alabaster hover:border-bronze text-xs font-medium text-ink shrink-0">
+                Refresh
+              </button>
+            </div>
+          </div>
+          <div id="admin-wishes-list" class="space-y-3"></div>
+        </div>
+      </section>
+
+    </main>
+  </div>
+
+  <!-- Toast -->
+  <div id="admin-toast" class="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 bg-ink text-alabaster px-5 py-3 rounded-full text-xs sm:text-sm shadow-2xl border border-bronze/40 opacity-0 pointer-events-none transition-all duration-300 translate-y-4"></div>
+
+  <script src="../assets/js/default-config.js"></script>
+  <script src="../assets/js/admin.js"></script>
+</body>
+</html>
