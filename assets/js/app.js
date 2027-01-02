@@ -316,26 +316,90 @@ document.addEventListener('DOMContentLoaded', async () => {
   toggleEl(document.getElementById('developer-card'), sections?.developerCard !== false);
 
   // Audio source & label
-  const audioSource = document.getElementById('wedding-audio-source');
   const audioElement = document.getElementById('wedding-audio');
-  if (audioSource && music?.src) {
-    audioSource.src = music.src;
-    if (audioElement) audioElement.load();
+  if (audioElement && music?.src) {
+    audioElement.src = music.src;
+    audioElement.load();
   }
   setText('audio-status-text', music?.label || 'Musik Minang');
 
   /* =========================================================================
-     3. GUEST NAME PERSONALIZATION FROM URL PARAMETERS
+     3. GUEST CODE VERIFICATION, INVITE-ONLY GATE & URL PERSONALIZATION
      ========================================================================= */
   const urlParams = new URLSearchParams(window.location.search);
+  const rawCode = urlParams.get('code') || urlParams.get('k');
   const rawGuest = urlParams.get('to') || urlParams.get('guest') || urlParams.get('nama') || urlParams.get('u');
   const guestNameCover = document.getElementById('guest-name-cover');
   const rsvpNameInput = document.getElementById('rsvp-name');
 
-  if (rawGuest && rawGuest.trim() !== '') {
+  let verifiedGuestCode = '';
+
+  if (rawCode && rawCode.trim() !== '') {
+    try {
+      const gRes = await fetch(`/api/guest?code=${encodeURIComponent(rawCode.trim())}`, { cache: 'no-store' });
+      if (gRes.ok) {
+        const gData = await gRes.json();
+        if (gData.valid && gData.guest) {
+          verifiedGuestCode = gData.guest.code;
+          if (guestNameCover) guestNameCover.textContent = gData.guest.name;
+          if (rsvpNameInput) rsvpNameInput.value = gData.guest.name;
+        }
+      }
+    } catch {}
+  }
+
+  if (!verifiedGuestCode && rawGuest && rawGuest.trim() !== '') {
     const formattedGuest = decodeURIComponent(rawGuest.replace(/\+/g, ' ')).trim();
     if (guestNameCover) guestNameCover.textContent = formattedGuest;
     if (rsvpNameInput) rsvpNameInput.value = formattedGuest;
+  }
+
+  // Enforce Invite-Only Mode (front cover only if no valid unique guest code)
+  const inviteOnlyEnabled = Boolean(siteConfig.security?.inviteOnly);
+  if (inviteOnlyEnabled && !verifiedGuestCode) {
+    if (envelopeCover) envelopeCover.style.display = 'flex';
+    document.body.classList.add('overflow-hidden');
+    toggleEl(document.getElementById('open-invitation-btn'), false);
+    toggleEl(document.getElementById('open-invitation-hint'), false);
+    toggleEl(document.getElementById('invite-only-notice'), true);
+    toggleEl(document.querySelector('main'), false);
+    toggleEl(document.getElementById('bottom-dock'), false);
+    toggleEl(document.getElementById('audio-player-aside'), false);
+  }
+
+  /* =========================================================================
+     3B. CLOUDFLARE TURNSTILE ANTI-SPAM WIDGET (DYNAMIC)
+     ========================================================================= */
+  const turnstileEnabled = Boolean(siteConfig.security?.turnstileEnabled && siteConfig.security?.turnstileSiteKey);
+  const turnstileWrap = document.getElementById('rsvp-turnstile-wrap');
+  let turnstileWidgetId = null;
+  let turnstileToken = '';
+
+  if (turnstileEnabled && turnstileWrap) {
+    turnstileWrap.classList.remove('hidden');
+    window.onElInviteTurnstileLoad = () => {
+      if (window.turnstile && turnstileWrap) {
+        turnstileWidgetId = window.turnstile.render(turnstileWrap, {
+          sitekey: siteConfig.security.turnstileSiteKey,
+          action: 'rsvp',
+          theme: 'light',
+          callback: (token) => {
+            turnstileToken = token;
+          },
+          'expired-callback': () => {
+            turnstileToken = '';
+          },
+          'error-callback': () => {
+            turnstileToken = '';
+          },
+        });
+      }
+    };
+    const tsScript = document.createElement('script');
+    tsScript.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit&onload=onElInviteTurnstileLoad';
+    tsScript.async = true;
+    tsScript.defer = true;
+    document.head.appendChild(tsScript);
   }
 
   /* =========================================================================
@@ -734,19 +798,23 @@ document.addEventListener('DOMContentLoaded', async () => {
     wishesStream.innerHTML = wishes
       .map((w) => {
         const isAttending = w.status === 'Hadir';
+        const isPinned = Boolean(w.is_pinned);
         const badgeClass = isAttending
           ? 'bg-sage-light text-sage border-sage/30'
           : 'bg-alabaster-surface text-ink-muted border-bronze-border/50';
         const initial = (w.name || 'T').trim().charAt(0).toUpperCase();
         return `
-          <div class="journal-card rounded-2xl p-5 sm:p-6 transition-all">
+          <div class="journal-card rounded-2xl p-5 sm:p-6 transition-all ${isPinned ? 'ring-1 ring-bronze/50' : ''}">
             <div class="flex items-center justify-between gap-3 mb-2.5">
               <div class="flex items-center gap-2.5">
                 <div class="w-8 h-8 rounded-full bg-bronze/15 text-bronze-deep flex items-center justify-center font-serif text-sm font-semibold">
                   ${escapeHtml(initial)}
                 </div>
                 <div>
-                  <p class="font-serif text-sm sm:text-base text-ink font-semibold tracking-wide leading-tight">${escapeHtml(w.name)}</p>
+                  <div class="flex items-center gap-2 flex-wrap">
+                    <p class="font-serif text-sm sm:text-base text-ink font-semibold tracking-wide leading-tight">${escapeHtml(w.name)}</p>
+                    ${isPinned ? '<span class="text-[10px] font-sans uppercase tracking-wider px-2 py-0.5 rounded-full bg-bronze/15 text-bronze-deep font-medium">Disematkan</span>' : ''}
+                  </div>
                   <span class="text-xs text-ink-muted">${escapeHtml(formatRelativeTime(w.created_at || w.time))}</span>
                 </div>
               </div>
@@ -793,23 +861,52 @@ document.addEventListener('DOMContentLoaded', async () => {
         return;
       }
 
+      if (turnstileEnabled && !turnstileToken) {
+        showToast('Mohon selesaikan verifikasi "Saya bukan robot" terlebih dahulu.');
+        return;
+      }
+
       if (btnRsvpSubmit) btnRsvpSubmit.disabled = true;
       let savedViaApi = false;
+      let apiErrorMessage = '';
 
       try {
         const res = await fetch('/api/wishes', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ name, guests, status, message }),
+          body: JSON.stringify({
+            name,
+            guests,
+            status,
+            message,
+            guestCode: verifiedGuestCode || undefined,
+            turnstileToken: turnstileToken || undefined,
+          }),
         });
-        if (res.ok) {
-          const data = await res.json();
-          if (data.wish) {
-            renderWishes([data.wish, ...currentWishes]);
-            savedViaApi = true;
-          }
+        const data = await res.json().catch(() => ({}));
+        if (res.ok && data.wish) {
+          // Keep pinned wishes at top when prepending new wish
+          const pinned = currentWishes.filter((w) => w.is_pinned);
+          const unpinned = currentWishes.filter((w) => !w.is_pinned);
+          renderWishes([...pinned, data.wish, ...unpinned]);
+          savedViaApi = true;
+        } else if (res.status >= 400 && res.status < 500) {
+          apiErrorMessage = data.error || 'Pengiriman ditolak oleh server.';
         }
       } catch {}
+
+      if (window.turnstile && turnstileWidgetId !== null) {
+        try {
+          window.turnstile.reset(turnstileWidgetId);
+        } catch {}
+        turnstileToken = '';
+      }
+
+      if (apiErrorMessage) {
+        if (btnRsvpSubmit) btnRsvpSubmit.disabled = false;
+        showToast(apiErrorMessage);
+        return;
+      }
 
       if (!savedViaApi) {
         const localWish = {

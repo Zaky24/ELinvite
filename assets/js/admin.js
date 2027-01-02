@@ -38,6 +38,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   let toastTimer = null;
   let config = deepMerge({}, window.ELINVITE_DEFAULT_CONFIG || {});
   let allWishes = [];
+  let allGuests = [];
 
   function escapeHtml(str) {
     const div = document.createElement('div');
@@ -161,6 +162,12 @@ document.addEventListener('DOMContentLoaded', async () => {
       setStatusDot('status-db', data.bindings?.db, data.bindings?.db ? 'D1 Aktif' : 'D1 Belum Terhubung');
       setStatusDot('status-media', data.bindings?.media, data.bindings?.media ? 'R2 Aktif' : 'R2 Belum Terhubung');
 
+      const tsSecretEl = document.getElementById('status-turnstile-secret');
+      if (tsSecretEl) {
+        tsSecretEl.textContent = data.bindings?.turnstileSecret ? 'Terpasang ✓' : 'Belum diatur di Worker Secrets';
+        tsSecretEl.className = data.bindings?.turnstileSecret ? 'font-semibold text-sage' : 'font-semibold text-amber-700';
+      }
+
       if (!data.configured && loginWarning) {
         loginWarning.textContent =
           'ADMIN_PASSWORD belum diatur di Cloudflare Worker Secrets. Tambahkan secret ADMIN_PASSWORD di Cloudflare Dashboard lalu muat ulang halaman ini.';
@@ -249,7 +256,7 @@ document.addEventListener('DOMContentLoaded', async () => {
      ========================================================================= */
   async function loadAdminData() {
     try {
-      const res = await fetch('/api/config', { cache: 'no-store' });
+      const res = await fetch('/api/admin/config', { cache: 'no-store' });
       if (res.ok) {
         const payload = await res.json();
         config = deepMerge(window.ELINVITE_DEFAULT_CONFIG || {}, payload.config || {});
@@ -257,7 +264,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     } catch {}
 
     renderFormFromConfig();
-    await loadAdminWishes();
+    await Promise.all([loadAdminWishes(), loadAdminGuests()]);
   }
 
   function setVal(id, value) {
@@ -406,13 +413,37 @@ document.addEventListener('DOMContentLoaded', async () => {
     setVal('gifts-address', config.gifts?.address);
     setVal('gifts-recipient', config.gifts?.recipient);
 
-    // 7. Single photos previews
+    // 7. Single photos previews & Audio preview
     renderSinglePhotoPreview('heroImage', config.meta?.heroImage);
     renderSinglePhotoPreview('groomPhoto', config.groom?.photo);
     renderSinglePhotoPreview('bridePhoto', config.bride?.photo);
+    renderAudioPreview(config.music?.src, config.music?.label);
 
-    // 8. Gallery manager
+    // 8. Maintenance, Security & WA Invite Template
+    const mEnabled = document.getElementById('maintenance-enabled');
+    if (mEnabled) mEnabled.checked = Boolean(config.maintenance?.enabled);
+    setVal('maintenance-bypassKey', config.maintenance?.bypassKey || 'zaky-preview');
+    setVal('maintenance-title', config.maintenance?.title);
+    setVal('maintenance-message', config.maintenance?.message);
+
+    const invOnly = document.getElementById('security-inviteOnly');
+    if (invOnly) invOnly.checked = Boolean(config.security?.inviteOnly);
+    const tsEnabled = document.getElementById('security-turnstileEnabled');
+    if (tsEnabled) tsEnabled.checked = Boolean(config.security?.turnstileEnabled);
+    setVal('security-turnstileSiteKey', config.security?.turnstileSiteKey);
+    setVal('guest-invite-template', config.guestInviteTemplate);
+
+    // 9. Gallery manager
     renderGalleryManager();
+  }
+
+  function renderAudioPreview(src, label) {
+    setVal('music-label', label || 'Musik Minang');
+    setVal('music-src', src || '');
+    const audioEl = document.getElementById('admin-audio-preview');
+    if (audioEl && src) {
+      audioEl.src = resolvePreviewUrl(src);
+    }
   }
 
   function resolvePreviewUrl(url) {
@@ -639,6 +670,28 @@ document.addEventListener('DOMContentLoaded', async () => {
       recipient: getVal('gifts-recipient'),
     };
 
+    // Music
+    next.music = {
+      label: getVal('music-label') || 'Musik Minang',
+      src: getVal('music-src') || 'assets/audio/romantic-ambient.wav',
+    };
+
+    // Maintenance & Security
+    next.maintenance = {
+      enabled: Boolean(document.getElementById('maintenance-enabled')?.checked),
+      bypassKey: getVal('maintenance-bypassKey') || 'zaky-preview',
+      title: getVal('maintenance-title') || 'Undangan Sedang Dipersiapkan',
+      message: getVal('maintenance-message'),
+    };
+
+    next.security = {
+      inviteOnly: Boolean(document.getElementById('security-inviteOnly')?.checked),
+      turnstileEnabled: Boolean(document.getElementById('security-turnstileEnabled')?.checked),
+      turnstileSiteKey: getVal('security-turnstileSiteKey'),
+    };
+
+    next.guestInviteTemplate = getVal('guest-invite-template') || next.guestInviteTemplate;
+
     return next;
   }
 
@@ -682,7 +735,318 @@ document.addEventListener('DOMContentLoaded', async () => {
   });
 
   /* =========================================================================
-     7. WISHES & RSVP MODERATION
+     6B. MAINTENANCE BYPASS LINK & AUDIO UPLOAD TO R2
+     ========================================================================= */
+  document.getElementById('btn-copy-bypass-link')?.addEventListener('click', async () => {
+    const key = getVal('maintenance-bypassKey');
+    if (!key) {
+      showToast('Isi kunci rahasia bypass terlebih dahulu.', true);
+      return;
+    }
+    const bypassUrl = `${window.location.origin}/?bypass=${encodeURIComponent(key)}`;
+    try {
+      await navigator.clipboard.writeText(bypassUrl);
+      showToast('Link bypass maintenance disalin! Jangan lupa klik Simpan Perubahan.');
+    } catch {
+      showToast(bypassUrl);
+    }
+  });
+
+  document.getElementById('music-src')?.addEventListener('change', (e) => {
+    renderAudioPreview(e.target.value.trim(), getVal('music-label'));
+  });
+
+  document.getElementById('audio-upload-input')?.addEventListener('change', async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const statusEl = document.getElementById('audio-upload-status');
+    if (statusEl) statusEl.textContent = `Mengunggah ${file.name} (${formatBytes(file.size)})...`;
+
+    try {
+      const formData = new FormData();
+      formData.append('file', file);
+      const res = await fetch('/api/admin/upload-audio', { method: 'POST', body: formData });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Gagal mengunggah audio.');
+
+      renderAudioPreview(data.url, getVal('music-label') || file.name.replace(/\.[^.]+$/, ''));
+      if (statusEl) statusEl.textContent = `Berhasil (${formatBytes(data.size)})`;
+      showToast('Lagu berhasil diunggah ke R2! Klik Simpan Perubahan.');
+    } catch (err) {
+      if (statusEl) statusEl.textContent = '';
+      showToast(err.message, true);
+    } finally {
+      e.target.value = '';
+    }
+  });
+
+  /* =========================================================================
+     7. GUESTS CRUD + UNIQUE CODE + EXCEL IMPORT/EXPORT
+     ========================================================================= */
+  function normalizeWaPhone(raw) {
+    let digits = String(raw || '').replace(/[^0-9]/g, '');
+    if (digits.startsWith('0')) digits = `62${digits.slice(1)}`;
+    return digits;
+  }
+
+  function buildGuestLink(guest) {
+    return `${window.location.origin}/?code=${encodeURIComponent(guest.code)}`;
+  }
+
+  function buildGuestWaMessage(guest) {
+    const tpl = getVal('guest-invite-template') || config.guestInviteTemplate || '';
+    const link = buildGuestLink(guest);
+    return tpl
+      .replace(/\{nama\}/gi, guest.name || '')
+      .replace(/\{link\}/gi, link)
+      .replace(/\{kode\}/gi, guest.code || '');
+  }
+
+  async function loadAdminGuests() {
+    try {
+      const res = await fetch('/api/admin/guests', { cache: 'no-store' });
+      if (!res.ok) return;
+      const data = await res.json();
+      allGuests = data.guests || [];
+      const badge = document.getElementById('guests-count-badge');
+      if (badge) badge.textContent = allGuests.length;
+      renderAdminGuests();
+    } catch {}
+  }
+
+  function renderAdminGuests() {
+    const listEl = document.getElementById('admin-guests-list');
+    if (!listEl) return;
+    const q = (document.getElementById('guests-search')?.value || '').trim().toLowerCase();
+    const filtered = q
+      ? allGuests.filter(
+          (g) =>
+            (g.name || '').toLowerCase().includes(q) ||
+            (g.code || '').toLowerCase().includes(q) ||
+            (g.group_name || '').toLowerCase().includes(q) ||
+            (g.phone || '').toLowerCase().includes(q)
+        )
+      : allGuests;
+
+    if (!filtered.length) {
+      listEl.innerHTML =
+        '<p class="text-center text-xs text-ink-muted py-8">Belum ada tamu terdaftar. Tambah manual atau import dari Excel/CSV di atas.</p>';
+      return;
+    }
+
+    listEl.innerHTML = filtered
+      .map(
+        (g) => `
+        <div class="border border-bronze-border/70 rounded-xl p-4 bg-alabaster/50 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div class="space-y-1">
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="font-serif text-base text-ink font-medium">${escapeHtml(g.name)}</span>
+              <span class="font-mono text-[11px] px-2 py-0.5 rounded-full bg-bronze/15 text-bronze-deep font-semibold">${escapeHtml(g.code)}</span>
+              ${g.group_name ? `<span class="text-[11px] px-2 py-0.5 rounded-full bg-alabaster-card border border-bronze-border text-ink-muted">${escapeHtml(g.group_name)}</span>` : ''}
+              ${g.phone ? `<span class="text-[11px] text-ink-muted">${escapeHtml(g.phone)}</span>` : ''}
+            </div>
+            <p class="text-[11px] text-ink-muted font-mono break-all">${escapeHtml(buildGuestLink(g))}${g.notes ? ` • ${escapeHtml(g.notes)}` : ''}</p>
+          </div>
+          <div class="flex flex-wrap items-center gap-1.5 shrink-0">
+            <button type="button" class="btn-guest-copy-link px-2.5 py-1.5 rounded-full border border-bronze-border bg-white hover:border-bronze text-[11px] font-medium text-ink" data-id="${g.id}">Salin Link</button>
+            <button type="button" class="btn-guest-copy-wa px-2.5 py-1.5 rounded-full border border-bronze-border bg-white hover:border-bronze text-[11px] font-medium text-ink" data-id="${g.id}">Salin Pesan</button>
+            <button type="button" class="btn-guest-send-wa px-2.5 py-1.5 rounded-full bg-[#25D366] hover:bg-[#1EBE5D] text-white text-[11px] font-medium" data-id="${g.id}">Kirim WA</button>
+            <button type="button" class="btn-guest-edit px-2.5 py-1.5 rounded-full border border-bronze-border bg-alabaster hover:border-bronze text-[11px] font-medium text-ink" data-id="${g.id}">Edit</button>
+            <button type="button" class="btn-guest-delete px-2.5 py-1.5 rounded-full border border-minang-red/40 text-minang-red hover:bg-minang-red hover:text-white text-[11px] font-medium" data-id="${g.id}">Hapus</button>
+          </div>
+        </div>
+      `
+      )
+      .join('');
+  }
+
+  function resetGuestForm() {
+    setVal('guest-edit-id', '');
+    setVal('guest-name', '');
+    setVal('guest-phone', '');
+    setVal('guest-group', '');
+    setVal('guest-notes', '');
+    const submitBtn = document.getElementById('guest-submit-btn');
+    if (submitBtn) submitBtn.textContent = '+ Tambah Tamu';
+    document.getElementById('guest-cancel-edit')?.classList.add('hidden');
+  }
+
+  document.getElementById('guest-cancel-edit')?.addEventListener('click', resetGuestForm);
+  document.getElementById('guests-search')?.addEventListener('input', renderAdminGuests);
+  document.getElementById('btn-refresh-guests')?.addEventListener('click', loadAdminGuests);
+
+  document.getElementById('guest-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const editId = getVal('guest-edit-id');
+    const payload = {
+      name: getVal('guest-name'),
+      phone: getVal('guest-phone'),
+      group_name: getVal('guest-group'),
+      notes: getVal('guest-notes'),
+    };
+    if (!payload.name) return;
+
+    const url = editId ? `/api/admin/guests/${encodeURIComponent(editId)}` : '/api/admin/guests';
+    const method = editId ? 'PUT' : 'POST';
+
+    try {
+      const res = await fetch(url, {
+        method,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Gagal menyimpan data tamu.');
+
+      resetGuestForm();
+      await loadAdminGuests();
+      showToast(editId ? 'Data tamu diperbarui!' : `Tamu ditambahkan (Kode: ${data.guest?.code || ''})`);
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  });
+
+  document.getElementById('admin-guests-list')?.addEventListener('click', async (e) => {
+    const btn = e.target.closest('button[data-id]');
+    if (!btn) return;
+    const id = Number(btn.getAttribute('data-id'));
+    const guest = allGuests.find((g) => g.id === id);
+    if (!guest) return;
+
+    if (btn.classList.contains('btn-guest-copy-link')) {
+      await navigator.clipboard.writeText(buildGuestLink(guest)).catch(() => {});
+      showToast(`Link undangan ${guest.name} disalin!`);
+    } else if (btn.classList.contains('btn-guest-copy-wa')) {
+      await navigator.clipboard.writeText(buildGuestWaMessage(guest)).catch(() => {});
+      showToast(`Pesan WA untuk ${guest.name} disalin!`);
+    } else if (btn.classList.contains('btn-guest-send-wa')) {
+      const waPhone = normalizeWaPhone(guest.phone);
+      const msg = encodeURIComponent(buildGuestWaMessage(guest));
+      const waUrl = waPhone ? `https://wa.me/${waPhone}?text=${msg}` : `https://api.whatsapp.com/send?text=${msg}`;
+      window.open(waUrl, '_blank');
+    } else if (btn.classList.contains('btn-guest-edit')) {
+      setVal('guest-edit-id', guest.id);
+      setVal('guest-name', guest.name);
+      setVal('guest-phone', guest.phone);
+      setVal('guest-group', guest.group_name);
+      setVal('guest-notes', guest.notes);
+      const submitBtn = document.getElementById('guest-submit-btn');
+      if (submitBtn) submitBtn.textContent = 'Simpan Edit';
+      document.getElementById('guest-cancel-edit')?.classList.remove('hidden');
+      document.getElementById('guest-name')?.focus();
+    } else if (btn.classList.contains('btn-guest-delete')) {
+      if (!confirm(`Hapus tamu "${guest.name}" (${guest.code})?`)) return;
+      try {
+        const res = await fetch(`/api/admin/guests/${id}`, { method: 'DELETE' });
+        if (!res.ok) throw new Error('Gagal menghapus tamu.');
+        await loadAdminGuests();
+        showToast('Tamu dihapus.');
+      } catch (err) {
+        showToast(err.message, true);
+      }
+    }
+  });
+
+  // Download Excel Template
+  document.getElementById('btn-download-guest-template')?.addEventListener('click', () => {
+    if (!window.XLSX) {
+      showToast('Library Excel belum termuat.', true);
+      return;
+    }
+    const sample = [
+      { Nama: 'Bpk. Hendra & Keluarga', 'No WA': '081234567890', Grup: 'Suku Sikumbang', Catatan: 'VIP' },
+      { Nama: 'Ibu Ratna Dewi', 'No WA': '085211223344', Grup: 'Suku Pinyangek', Catatan: '2 Orang' },
+    ];
+    const ws = window.XLSX.utils.json_to_sheet(sample);
+    const wb = window.XLSX.utils.book_new();
+    window.XLSX.utils.book_append_sheet(wb, ws, 'Template Tamu');
+    window.XLSX.writeFile(wb, 'Template-Tamu-ELInvite.xlsx');
+    showToast('Template Excel berhasil diunduh!');
+  });
+
+  // Bulk Import Excel / CSV
+  document.getElementById('guest-excel-import')?.addEventListener('change', async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!window.XLSX) {
+      showToast('Library Excel belum termuat.', true);
+      e.target.value = '';
+      return;
+    }
+
+    try {
+      const buffer = await file.arrayBuffer();
+      const wb = window.XLSX.read(buffer, { type: 'array' });
+      const sheet = wb.Sheets[wb.SheetNames[0]];
+      const rawRows = window.XLSX.utils.sheet_to_json(sheet, { defval: '' });
+
+      const guestsPayload = rawRows
+        .map((row) => {
+          const keys = Object.keys(row);
+          const findVal = (patterns) => {
+            const k = keys.find((key) => patterns.some((p) => key.toLowerCase().includes(p)));
+            return k ? String(row[k] ?? '').trim() : '';
+          };
+          return {
+            name: findVal(['nama', 'name', 'tamu']),
+            phone: findVal(['wa', 'hp', 'telp', 'phone', 'nomor']),
+            group_name: findVal(['grup', 'group', 'keluarga', 'suku', 'kategori']),
+            notes: findVal(['catatan', 'note', 'ket']),
+            code: findVal(['kode', 'code']),
+          };
+        })
+        .filter((g) => g.name);
+
+      if (!guestsPayload.length) {
+        throw new Error('Tidak ditemukan kolom "Nama" yang valid di file Excel/CSV.');
+      }
+
+      const res = await fetch('/api/admin/guests/import', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ guests: guestsPayload }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Gagal mengimpor daftar tamu.');
+
+      await loadAdminGuests();
+      showToast(`Berhasil mengimpor ${data.imported} tamu dengan kode unik!`);
+    } catch (err) {
+      showToast(err.message, true);
+    } finally {
+      e.target.value = '';
+    }
+  });
+
+  // Export Guests to Excel (+ Unique Link + Ready WA Message)
+  document.getElementById('btn-export-guests-excel')?.addEventListener('click', () => {
+    if (!window.XLSX) {
+      showToast('Library Excel belum termuat.', true);
+      return;
+    }
+    if (!allGuests.length) {
+      showToast('Daftar tamu masih kosong.', true);
+      return;
+    }
+    const rows = allGuests.map((g, idx) => ({
+      No: idx + 1,
+      Nama: g.name,
+      'Kode Unik': g.code,
+      Grup: g.group_name,
+      'No WA': g.phone,
+      Catatan: g.notes,
+      'Link Undangan': buildGuestLink(g),
+      'Pesan WhatsApp': buildGuestWaMessage(g),
+    }));
+    const ws = window.XLSX.utils.json_to_sheet(rows);
+    const wb = window.XLSX.utils.book_new();
+    window.XLSX.utils.book_append_sheet(wb, ws, 'Daftar Tamu');
+    window.XLSX.writeFile(wb, `Daftar-Tamu-ELInvite-${new Date().toISOString().slice(0, 10)}.xlsx`);
+    showToast('File Excel Daftar Tamu + Link WA berhasil diunduh!');
+  });
+
+  /* =========================================================================
+     8. WISHES & RSVP MODERATION (PIN / HIDE / DELETE / EXPORT EXCEL)
      ========================================================================= */
   async function loadAdminWishes() {
     try {
@@ -693,6 +1057,8 @@ document.addEventListener('DOMContentLoaded', async () => {
       document.getElementById('stat-total').textContent = data.stats?.total ?? allWishes.length;
       document.getElementById('stat-hadir').textContent = data.stats?.hadir ?? 0;
       document.getElementById('stat-berhalangan').textContent = data.stats?.berhalangan ?? 0;
+      const hiddenEl = document.getElementById('stat-hidden');
+      if (hiddenEl) hiddenEl.textContent = data.stats?.hidden ?? 0;
       document.getElementById('wishes-count-badge').textContent = allWishes.length;
       renderAdminWishes();
     } catch {}
@@ -718,6 +1084,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     listEl.innerHTML = filtered
       .map((w) => {
         const isHadir = w.status === 'Hadir';
+        const isPinned = Boolean(w.is_pinned);
+        const isHidden = Boolean(w.is_hidden);
         const dateLabel = w.created_at
           ? new Date(w.created_at).toLocaleString('id-ID', {
               day: '2-digit',
@@ -728,19 +1096,29 @@ document.addEventListener('DOMContentLoaded', async () => {
             })
           : '';
         return `
-          <div class="border border-bronze-border/70 rounded-xl p-4 bg-alabaster/50 flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+          <div class="border ${isPinned ? 'border-bronze' : 'border-bronze-border/70'} rounded-xl p-4 ${isHidden ? 'bg-stone-100 opacity-75' : 'bg-alabaster/50'} flex flex-col sm:flex-row sm:items-start justify-between gap-3">
             <div class="space-y-1">
               <div class="flex flex-wrap items-center gap-2">
                 <span class="font-serif text-base text-ink font-medium">${escapeHtml(w.name)}</span>
                 <span class="text-[11px] px-2 py-0.5 rounded-full ${isHadir ? 'bg-sage-light text-sage' : 'bg-stone-200 text-ink-muted'}">${escapeHtml(w.status)}</span>
                 <span class="text-[11px] text-ink-muted">${escapeHtml(w.guests)}</span>
+                ${isPinned ? '<span class="text-[10px] px-2 py-0.5 rounded-full bg-bronze text-alabaster font-medium">Disematkan</span>' : ''}
+                ${isHidden ? '<span class="text-[10px] px-2 py-0.5 rounded-full bg-minang-red/15 text-minang-red font-medium">Disembunyikan</span>' : ''}
                 <span class="text-[11px] text-ink-muted">• ${escapeHtml(dateLabel)}</span>
               </div>
               <p class="text-sm text-ink-body leading-relaxed">${escapeHtml(w.message)}</p>
             </div>
-            <button type="button" class="btn-delete-wish shrink-0 px-3 py-1.5 rounded-full border border-minang-red/40 text-minang-red hover:bg-minang-red hover:text-white text-xs font-medium transition-colors" data-id="${w.id}">
-              Hapus
-            </button>
+            <div class="flex flex-wrap items-center gap-1.5 shrink-0">
+              <button type="button" class="btn-pin-wish px-3 py-1.5 rounded-full border ${isPinned ? 'bg-bronze text-alabaster border-bronze' : 'border-bronze-border bg-white text-ink hover:border-bronze'} text-xs font-medium transition-colors" data-id="${w.id}" data-pinned="${isPinned ? '1' : '0'}">
+                ${isPinned ? 'Lepas Pin' : 'Pin'}
+              </button>
+              <button type="button" class="btn-hide-wish px-3 py-1.5 rounded-full border border-bronze-border bg-white hover:border-bronze text-xs font-medium text-ink transition-colors" data-id="${w.id}" data-hidden="${isHidden ? '1' : '0'}">
+                ${isHidden ? 'Tampilkan' : 'Sembunyikan'}
+              </button>
+              <button type="button" class="btn-delete-wish px-3 py-1.5 rounded-full border border-minang-red/40 text-minang-red hover:bg-minang-red hover:text-white text-xs font-medium transition-colors" data-id="${w.id}">
+                Hapus
+              </button>
+            </div>
           </div>
         `;
       })
@@ -750,23 +1128,88 @@ document.addEventListener('DOMContentLoaded', async () => {
   document.getElementById('wishes-search')?.addEventListener('input', renderAdminWishes);
   document.getElementById('btn-refresh-wishes')?.addEventListener('click', loadAdminWishes);
 
-  document.getElementById('admin-wishes-list')?.addEventListener('click', async (e) => {
-    const btn = e.target.closest('.btn-delete-wish');
-    if (!btn) return;
-    const id = btn.getAttribute('data-id');
-    if (!confirm('Hapus ucapan ini secara permanen?')) return;
+  document.getElementById('btn-export-wishes-excel')?.addEventListener('click', () => {
+    if (!window.XLSX) {
+      showToast('Library Excel belum termuat.', true);
+      return;
+    }
+    if (!allWishes.length) {
+      showToast('Belum ada data RSVP/ucapan.', true);
+      return;
+    }
+    const rows = allWishes.map((w, idx) => ({
+      No: idx + 1,
+      Nama: w.name,
+      Status: w.status,
+      'Jumlah Tamu': w.guests,
+      Ucapan: w.message,
+      Disematkan: w.is_pinned ? 'Ya' : 'Tidak',
+      Status_Tampil: w.is_hidden ? 'Disembunyikan' : 'Tampil',
+      Waktu: w.created_at,
+    }));
+    const ws = window.XLSX.utils.json_to_sheet(rows);
+    const wb = window.XLSX.utils.book_new();
+    window.XLSX.utils.book_append_sheet(wb, ws, 'Rekap RSVP');
+    window.XLSX.writeFile(wb, `Rekap-RSVP-ELInvite-${new Date().toISOString().slice(0, 10)}.xlsx`);
+    showToast('Rekap RSVP Excel berhasil diunduh!');
+  });
 
-    btn.disabled = true;
-    try {
-      const res = await fetch(`/api/admin/wishes/${encodeURIComponent(id)}`, {
-        method: 'DELETE',
-      });
-      if (!res.ok) throw new Error('Gagal menghapus ucapan.');
-      showToast('Ucapan berhasil dihapus.');
-      await loadAdminWishes();
-    } catch (err) {
-      showToast(err.message, true);
-      btn.disabled = false;
+  document.getElementById('admin-wishes-list')?.addEventListener('click', async (e) => {
+    const pinBtn = e.target.closest('.btn-pin-wish');
+    if (pinBtn) {
+      const id = pinBtn.getAttribute('data-id');
+      const nextPinned = pinBtn.getAttribute('data-pinned') !== '1';
+      try {
+        const res = await fetch(`/api/admin/wishes/${encodeURIComponent(id)}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ is_pinned: nextPinned }),
+        });
+        if (!res.ok) throw new Error('Gagal mengubah status pin.');
+        showToast(nextPinned ? 'Ucapan disematkan di atas.' : 'Pin dilepas.');
+        await loadAdminWishes();
+      } catch (err) {
+        showToast(err.message, true);
+      }
+      return;
+    }
+
+    const hideBtn = e.target.closest('.btn-hide-wish');
+    if (hideBtn) {
+      const id = hideBtn.getAttribute('data-id');
+      const nextHidden = hideBtn.getAttribute('data-hidden') !== '1';
+      try {
+        const res = await fetch(`/api/admin/wishes/${encodeURIComponent(id)}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ is_hidden: nextHidden }),
+        });
+        if (!res.ok) throw new Error('Gagal mengubah visibilitas ucapan.');
+        showToast(nextHidden ? 'Ucapan disembunyikan dari publik.' : 'Ucapan ditampilkan kembali.');
+        await loadAdminWishes();
+      } catch (err) {
+        showToast(err.message, true);
+      }
+      return;
+    }
+
+    const delBtn = e.target.closest('.btn-delete-wish');
+    if (delBtn) {
+      const id = delBtn.getAttribute('data-id');
+      if (!confirm('Hapus ucapan ini secara permanen?')) return;
+
+      delBtn.disabled = true;
+      try {
+        const res = await fetch(`/api/admin/wishes/${encodeURIComponent(id)}`, {
+          method: 'DELETE',
+        });
+        if (!res.ok) throw new Error('Gagal menghapus ucapan.');
+        showToast('Ucapan berhasil dihapus.');
+        await loadAdminWishes();
+      } catch (err) {
+        showToast(err.message, true);
+        delBtn.disabled = false;
+      }
     }
   });
 

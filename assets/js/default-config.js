@@ -156,4 +156,18 @@ window.ELINVITE_DEFAULT_CONFIG = {
     src: 'assets/audio/romantic-ambient.wav',
     label: 'Musik Minang',
   },
+  maintenance: {
+    enabled: false,
+    bypassKey: 'zaky-preview',
+    title: 'Undangan Sedang Dipersiapkan',
+    message:
+      'Kami sedang melakukan pembaruan konten undangan pernikahan. Silakan kunjungi kembali beberapa saat lagi.',
+  },
+  security: {
+    inviteOnly: false,
+    turnstileEnabled: false,
+    turnstileSiteKey: '',
+  },
+  guestInviteTemplate:
+    "Assalamu'alaikum Wr. Wb.\n\nKepada Yth. Bapak/Ibu/Saudara/i *{nama}*,\n\nTanpa mengurangi rasa hormat, perkenankan kami mengundang Bapak/Ibu/Saudara/i untuk menghadiri acara pernikahan kami:\n\n*Rizaldi & Vini Atika Putri*\n\nBuka undangan digital:\n{link}\n\nMerupakan suatu kehormatan dan kebahagiaan bagi kami apabila Bapak/Ibu/Saudara/i berkenan hadir serta memberikan doa restu.\n\nWassalamu'alaikum Wr. Wb.",
 };
